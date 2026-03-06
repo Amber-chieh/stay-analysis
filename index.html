@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>員工離職風險預測評估工具</title>
+    <!-- 載入基礎樣式框架 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 載入核心渲染引擎 -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    
+    <style>
+        /* 基礎樣式優化 */
+        body { 
+            -webkit-tap-highlight-color: transparent;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        }
+        
+        /* 避免 iOS 輸入框縮放 */
+        input, select, textarea {
+            font-size: 16px !important;
+        }
+
+        /* 列印模式優化 */
+        @media print {
+            .no-print { display: none !important; }
+            .print-only { display: block !important; }
+            body { background-color: white !important; }
+            .print-card { 
+                border: 1px solid #e2e8f0 !important; 
+                box-shadow: none !important;
+                break-inside: avoid;
+                margin-bottom: 1rem;
+            }
+        }
+        
+        @media screen {
+            .print-only { display: none !important; }
+        }
+
+        /* 加載動畫 */
+        .loading-overlay {
+            position: fixed;
+            inset: 0;
+            background: white;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 9999;
+            transition: opacity 0.5s;
+        }
+    </style>
+</head>
+<body class="bg-slate-50">
+    <div id="loading" class="loading-overlay">
+        <div class="text-center">
+            <div class="inline-block w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mb-2"></div>
+            <p class="text-slate-500 text-sm font-bold">系統載入中...</p>
+        </div>
+    </div>
+
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useMemo, useEffect } = React;
+        
+        // 圖示組件：強化在行動裝置上的初始化穩定性
+        const Icon = ({ name, size = 20, className = "" }) => {
+            useEffect(() => {
+                const timer = setTimeout(() => {
+                    if (window.lucide) {
+                        try {
+                            window.lucide.createIcons();
+                        } catch (e) {
+                            console.warn("Icons initialization retry...");
+                        }
+                    }
+                }, 100);
+                return () => clearTimeout(timer);
+            }, [name]);
+            return <i data-lucide={name} style={{ width: size, height: size }} className={className}></i>;
+        };
+
+        const App = () => {
+            useEffect(() => {
+                // 隱藏載入畫面
+                const loader = document.getElementById('loading');
+                if (loader) {
+                    loader.style.opacity = '0';
+                    setTimeout(() => loader.style.display = 'none', 500);
+                }
+            }, []);
+
+            const [formData, setFormData] = useState({
+                name: '',
+                startDate: '',
+                ageGroup: '31-45',
+                jobRole: '',
+                exitReason: '',
+                otChange: 'stable',
+                aiAdoption: 'neutral',
+                behavior: []
+            });
+
+            const [isGenerating, setIsGenerating] = useState(false);
+
+            // 計算年資邏輯
+            const tenureInfo = useMemo(() => {
+                if (!formData.startDate) return { years: 0, display: '請選擇到職日' };
+                const start = new Date(formData.startDate);
+                const now = new Date();
+                let years = now.getFullYear() - start.getFullYear();
+                let months = now.getMonth() - start.getMonth();
+                if (months < 0 || (months === 0 && now.getDate() < start.getDate())) {
+                    years--;
+                    months += 12;
+                }
+                return { years, display: `${years} 年 ${months} 個月` };
+            }, [formData.startDate]);
+
+            const handleBehaviorToggle = (val) => {
+                const current = [...formData.behavior];
+                if (current.includes(val)) {
+                    setFormData({ ...formData, behavior: current.filter(i => i !== val) });
+                } else {
+                    setFormData({ ...formData, behavior: [...current, val] });
+                }
+            };
+
+            const analysis = useMemo(() => {
+                let score = 0;
+                const reasons = [];
+                const suggestions = [];
+
+                if (formData.otChange === 'increase') { score += 25; reasons.push("加班量異常增加：面臨體力瓶頸或過重負擔。"); }
+                else if (formData.otChange === 'decrease') { score += 15; reasons.push("加班量異常減少：需注意心理抽離現象。"); }
+
+                if (formData.aiAdoption === 'resistant') { score += 35; reasons.push("數位轉型排斥：對變革有明顯抗拒感。"); }
+                else if (formData.aiAdoption === 'anxious') { score += 20; reasons.push("技術焦慮：擔心跟不上技術節奏。"); }
+
+                if (formData.behavior.includes('leaves')) { score += 15; reasons.push("行為異常：頻繁請假，可能在面試中。"); }
+                if (formData.behavior.includes('isolated')) { score += 10; reasons.push("行為異常：社交距離感增加。"); }
+
+                let level = '穩定 (Low)';
+                let color = 'text-green-600 bg-green-50 border-green-200';
+                if (score >= 65) { level = '極高危 (Critical)'; color = 'text-red-700 bg-red-100 border-red-300'; }
+                else if (score >= 45) { level = '警示 (High)'; color = 'text-orange-600 bg-orange-50 border-orange-200'; }
+                else if (score >= 25) { level = '觀察 (Medium)'; color = 'text-yellow-600 bg-yellow-50 border-yellow-200'; }
+
+                if (score >= 45) {
+                    suggestions.push("【管理介入】啟動 Stay Interview 留才晤談。");
+                    suggestions.push("【風險控管】強化職務代理人機制。");
+                } else {
+                    suggestions.push("【常規激勵】維持定期一對一溝通頻率。");
+                }
+
+                return { score: Math.min(score, 100), level, color, reasons, suggestions };
+            }, [formData]);
+
+            const handlePrint = () => {
+                setIsGenerating(true);
+                setTimeout(() => {
+                    window.print();
+                    setIsGenerating(false);
+                }, 500);
+            };
+
+            return (
+                <div className="max-w-5xl mx-auto p-4 md:p-8 pb-20 md:pb-8">
+                    <header className="mb-6 md:mb-8 border-l-4 border-blue-600 pl-4">
+                        <div className="flex items-center gap-2">
+                            <Icon name="shield-alert" className="text-blue-600" size={28} />
+                            <h1 className="text-2xl md:text-3xl font-black text-slate-800 tracking-tight">人才策略診斷工具</h1>
+                        </div>
+                        <p className="text-slate-500 text-sm mt-1">主管專用觀察評估系統</p>
+                        <p className="print-only text-xs mt-2 italic text-slate-400">評估日期：{new Date().toLocaleDateString()}</p>
+                    </header>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 md:gap-8">
+                        {/* 左側輸入區 */}
+                        <div className="lg:col-span-2 space-y-6 no-print">
+                            <div className="bg-white p-5 md:p-6 rounded-2xl shadow-sm border border-slate-200">
+                                <h2 className="text-lg md:text-xl font-bold mb-4 flex items-center gap-2 border-b pb-2 text-slate-800">
+                                    <Icon name="user" className="text-blue-500" /> 基本資訊
+                                </h2>
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                                    <div>
+                                        <label className="block text-sm font-bold mb-1 text-slate-700">同仁姓名</label>
+                                        <input type="text" className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none transition-all" value={formData.name} onChange={e => setFormData({...formData, name: e.target.value})} placeholder="輸入姓名" />
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-bold mb-1 text-slate-700">目前年資</label>
+                                        <div className="p-3 bg-blue-50 border border-blue-100 rounded-xl text-sm font-bold text-blue-700">{tenureInfo.display}</div>
+                                    </div>
+                                </div>
+                                <div className="mb-4">
+                                    <label className="block text-sm font-bold mb-1 text-slate-700">主要職務內容</label>
+                                    <input type="text" className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm" value={formData.jobRole} onChange={e => setFormData({...formData, jobRole: e.target.value})} placeholder="例如：專案開發、行政管理" />
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-bold mb-1 italic text-slate-500">員工欲離職原因／補充說明</label>
+                                    <textarea className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm" rows="3" value={formData.exitReason} onChange={e => setFormData({...formData, exitReason: e.target.value})} placeholder="請記錄面談備註或具體離職原因..."></textarea>
+                                </div>
+                                <div className="mt-4">
+                                    <label className="block text-sm font-bold mb-1 text-slate-700">到職日期</label>
+                                    <input type="date" className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm" onChange={e => setFormData({...formData, startDate: e.target.value})} />
+                                </div>
+                            </div>
+
+                            <div className="bg-white p-5 md:p-6 rounded-2xl shadow-sm border border-slate-200">
+                                <h2 className="text-lg md:text-xl font-bold mb-4 flex items-center gap-2 border-b pb-2 text-slate-800">
+                                    <Icon name="trending-up" className="text-blue-500" /> 行為觀察指標
+                                </h2>
+                                <div className="mb-6">
+                                    <p className="text-sm font-bold mb-3 text-slate-700">最近 3 個月加班動態</p>
+                                    <div className="grid grid-cols-3 gap-2">
+                                        {['increase', 'stable', 'decrease'].map(t => (
+                                            <button key={t} onClick={() => setFormData({...formData, otChange: t})} className={`py-3 px-1 text-[11px] md:text-xs rounded-xl border transition-all ${formData.otChange === t ? 'bg-slate-800 text-white border-slate-800 shadow-md font-bold' : 'bg-white text-slate-600 border-slate-200'}`}>
+                                                {t === 'increase' ? '負擔加重' : t === 'stable' ? '穩定如常' : '異常減少'}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                                <div>
+                                    <p className="text-sm font-bold mb-3 text-slate-700">離職前兆 (可複選)</p>
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                        {[
+                                            { id: 'leaves', label: '頻繁短假/事假' },
+                                            { id: 'isolated', label: '社交距離感增加' }
+                                        ].map(item => (
+                                            <label key={item.id} className={`flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition-all ${formData.behavior.includes(item.id) ? 'bg-blue-50 border-blue-200 shadow-sm' : 'bg-slate-50 border-transparent'}`}>
+                                                <input type="checkbox" className="w-5 h-5 rounded border-slate-300 text-blue-600 focus:ring-blue-500" checked={formData.behavior.includes(item.id)} onChange={() => handleBehaviorToggle(item.id)} />
+                                                <span className="text-sm font-bold text-slate-700">{item.label}</span>
+                                            </label>
+                                        ))}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* 列印用區域 (隱藏於螢幕) */}
+                        <div className="print-only lg:col-span-3">
+                            <div className="p-6 border-2 border-slate-200 rounded-2xl mb-6 print-card">
+                                <h2 className="font-bold border-b pb-2 mb-3 text-xl">員工離職風險評估報告</h2>
+                                <div className="grid grid-cols-2 gap-x-6 gap-y-4 text-sm">
+                                    <p><span className="text-slate-500">姓名：</span>{formData.name || '未填寫'}</p>
+                                    <p><span className="text-slate-500">年資：</span>{tenureInfo.display}</p>
+                                    <p className="col-span-2"><span className="text-slate-500">職務內容：</span>{formData.jobRole || '未填寫'}</p>
+                                    <p className="col-span-2 border-t pt-3 mt-2"><span className="font-bold text-slate-800">補充說明：</span><br/><span className="text-slate-700 italic">{formData.exitReason || '無'}</span></p>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* 右側結果/診斷建議 */}
+                        <div className="space-y-6">
+                            <div className={`p-6 md:p-8 rounded-3xl border shadow-xl print-card transition-all duration-500 ${analysis.color}`}>
+                                <div className="flex justify-between items-start mb-4">
+                                    <div>
+                                        <span className="text-[10px] md:text-xs font-black opacity-60 uppercase tracking-widest">Risk Index</span>
+                                        <h3 className="text-xl md:text-2xl font-black mt-1 leading-tight">{analysis.level}</h3>
+                                    </div>
+                                    <span className="text-4xl md:text-5xl font-black leading-none">{analysis.score}%</span>
+                                </div>
+                                <div className="w-full bg-white/30 h-3 rounded-full no-print overflow-hidden">
+                                    <div className="bg-current h-full rounded-full transition-all duration-1000 ease-out" style={{ width: `${analysis.score}%` }}></div>
+                                </div>
+                            </div>
+
+                            <div className="bg-white p-5 md:p-6 rounded-2xl border border-slate-200 shadow-sm print-card sticky top-4">
+                                <h4 className="font-bold text-slate-800 mb-4 flex items-center gap-2 border-b pb-2">
+                                    <Icon name="file-text" className="text-blue-500" /> 診斷與管理行動建議
+                                </h4>
+                                <div className="space-y-5">
+                                    <div>
+                                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">風險因子分析</p>
+                                        <ul className="text-sm space-y-2">
+                                            {analysis.reasons.length > 0 ? analysis.reasons.map((r, i) => (
+                                                <li key={i} className="flex gap-2 text-slate-600 leading-relaxed font-medium">
+                                                    <span className="text-blue-500 font-bold">●</span> {r}
+                                                </li>
+                                            )) : <li className="text-slate-400 italic">目前觀測狀態正常。</li>}
+                                        </ul>
+                                    </div>
+                                    <div className="pt-4 border-t border-slate-100">
+                                        <p className="text-[10px] font-black text-blue-600 uppercase tracking-widest mb-3">關鍵行動方案</p>
+                                        <div className="space-y-2">
+                                            {analysis.suggestions.map((s, i) => (
+                                                <div key={i} className="p-3 bg-blue-50 text-blue-800 rounded-xl text-[13px] font-bold border border-blue-100 flex gap-2 items-start shadow-sm">
+                                                    <Icon name="check-circle" size={14} className="mt-0.5 shrink-0 text-blue-500" /> {s}
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <button onClick={handlePrint} disabled={!formData.name} className={`w-full mt-8 py-4 rounded-2xl font-black flex items-center justify-center gap-2 no-print transition-all shadow-lg ${formData.name ? 'bg-slate-800 text-white hover:bg-slate-900 active:scale-95' : 'bg-slate-100 text-slate-300 cursor-not-allowed shadow-none'}`}>
+                                    <Icon name="file-down" size={20} /> 下載評估報告 (PDF)
+                                </button>
+                                <p className="text-[10px] text-center mt-3 text-slate-400 no-print flex items-center justify-center gap-1">
+                                    <Icon name="info" size={10} /> 提示：點擊按鈕後選「另存為 PDF」
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
